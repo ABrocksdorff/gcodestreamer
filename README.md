@@ -11,20 +11,17 @@ device's responses back to the client. It is also registered as a
 > is compile-tested on ESP8266, ESP32, RP2040 and LibreTiny (BK72xx), which
 > covers all three socket implementations.
 
-## Using as an external component
+## Configuration
 
-This component is not part of an ESPHome release. Load it from its own
-repository with `external_components`:
+Not part of an ESPHome release yet, so the first two lines pull the component from
+this repository; the rest is a complete setup — the serial link to the printer, the
+TCP port, and printer power switched by a relay:
 
 ```yaml
 external_components:
   - source: github://ABrocksdorff/gcodestreamer
     components: [gcodestreamer]
-```
 
-## Configuration
-
-```yaml
 wifi:
   ssid: MySSID
   password: password1
@@ -34,11 +31,25 @@ uart:
   rx_pin: GPIO3
   baud_rate: 115200
 
+switch:
+  - platform: gpio
+    name: "Printer power"
+    id: printer_power
+    pin: GPIO12
+    inverted: true
+    restore_mode: ALWAYS_OFF
+
 gcodestreamer:
   name: Printer Relay
   port: 1212
   buffer_size: 32
   disconnect_gcode: [M140S0, M104S0, M107]
+  filters:
+    - delayed_off: 600s
+  on_press:
+    - switch.turn_on: printer_power
+  on_release:
+    - switch.turn_off: printer_power
 ```
 
 > **Security:** the port has no password and no user: every machine that can
@@ -118,7 +129,8 @@ gcodestreamer:
   - A `connect_gcode` home (`G28X`) moves the carriage on *every* client connect,
     including a reconnect in the middle of a print.
   - If a link-state automation switches off the printer's power (the usual GPIO relay
-    pattern), the queued `disconnect_gcode` lines never reach the printer.
+    pattern), the queued `disconnect_gcode` lines never reach the printer unless that
+    relay is held on past the edge: see `delayed_off` under "Configuration".
   - `M110`, which syncs the printer's line counter, is sent on the link edges only,
     so a line in `boot_gcode` goes out without that sync.
 
@@ -148,8 +160,13 @@ Only one client is served at a time. A client that connects while another one
 is still connected waits in the network stack until the first one closes.
 
 The component doubles as a binary sensor: it reports `on` while a TCP
-client connection is active, so you can use it with `on_board` automations
-and conditions.
+client connection is active. `on_press` runs when a client connects, `on_release`
+when one drops, and `filters` applies to that sensor; the relay and its automations
+are in the configuration above.
+
+`delayed_off` is not decoration. `on_release` runs the moment the client goes away,
+so with no delay the relay cuts the printer before its `disconnect_gcode` lines have
+been sent; keep the delay longer than those lines need to drain.
 
 ### Control directives (sent from the TCP client, case-insensitive)
 
@@ -212,3 +229,15 @@ Each toggle persists until the connection closes.
   number the client already sent is left in the text — the component numbers
   the line itself.
 - Free-heap statistics are included in the `;DEBUG` heartbeat.
+
+## How this was made
+
+A rewrite by an AI coding agent of a project of mine that had already run for
+three years. The agent produced the implementation, the measurements quoted
+above, the documentation and the commit history; the human review was a real
+one, and `buffer_size` and `printer_timeout` were settled against the printer
+rather than guessed. What the old build had learned about that machine had to be
+earned again, so treat those two values as calibration, not defaults.
+
+The security note near the top is not boilerplate. Read it before you put a
+heater and a moving bed on the other end of this port.
