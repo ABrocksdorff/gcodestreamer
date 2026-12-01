@@ -132,6 +132,12 @@ including an optimistic resend policy when acknowledgements are missed.
 A printer that reports itself busy is given more time to answer, not a
 re-sent line. The silence that counts as "gone quiet" is `printer_timeout`.
 
+Streaming a file and logging what the printer answers:
+
+```sh
+cat GCODE.FILE | nc 3DPRINTER 1212 | tee LOG.FILE
+```
+
 On TCP connect and disconnect the line-number counter is re-initialized and the lines
 you listed are queued: `disconnect_gcode` when a client drops, `connect_gcode` when one
 arrives. `disconnect_gcode` has no default and must be configured, `connect_gcode`
